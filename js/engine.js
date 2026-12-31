@@ -19,10 +19,13 @@ export function localNow(date = new Date()) {
 
 /* ---------- state ---------- */
 
+export const THEMES = ['castle', 'cats', 'plain'];
+
 export function defaultState() {
   return {
     version: 1,
     ready: false,
+    theme: 'castle',
     batch: BATCHES[0],
     separateLabs: false, // true: each lab needs its own 75%
     labWeight: 1, // how many lectures one 2-hour block counts as
@@ -46,6 +49,7 @@ export function cleanState(raw) {
   if (!raw || typeof raw !== 'object') return s;
   s.ready = raw.ready === true;
   if (BATCHES.includes(raw.batch)) s.batch = raw.batch;
+  if (THEMES.includes(raw.theme)) s.theme = raw.theme;
   s.separateLabs = raw.separateLabs === true;
   if (raw.labWeight === 2) s.labWeight = 2;
   const pct = (v, fallback) => (Number.isInteger(v) && v >= 1 && v <= 99 ? v : fallback);

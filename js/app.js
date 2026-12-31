@@ -1,5 +1,6 @@
 import { BATCHES, SUBJECTS, SUBJECT_NOTES, TERM, CHECKPOINTS } from './data.js';
 import * as E from './engine.js';
+import { ART } from './themes.js';
 
 const STORE = 'attendance-v1';
 const app = document.getElementById('app');
@@ -78,6 +79,25 @@ const ampm = (t) => (Number(t.slice(0, 2)) < 12 ? 'am' : 'pm');
 const kindWord = (l) => (l.kind === 'lab' ? 'Lab' : l.kind === 'project' ? 'Project' : 'Lecture');
 const by = (label) => (label === 'Right after' ? 'right after' : label === 'Final list' ? 'by the final list' : `by ${label}`);
 
+/* ---------- themes ---------- */
+
+const art = () => ART[state.theme];
+const pic = (name, cls = '') => `<img class="${cls}" src="themes/${state.theme}/${name}.webp" alt="" draggable="false">`;
+
+function applyTheme() {
+  document.documentElement.dataset.theme = state.theme;
+  document.querySelector('meta[name="theme-color"]').content = art()?.bar || '#17503a';
+}
+
+/** Plays a one-off CSS animation on an element. */
+function play(el, name) {
+  if (!el) return;
+  el.classList.remove(name);
+  void el.offsetWidth;
+  el.classList.add(name);
+  el.addEventListener('animationend', () => el.classList.remove(name), { once: true });
+}
+
 /* ---------- drawing ---------- */
 
 const ICONS = {
@@ -92,6 +112,7 @@ const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name
 
 function render() {
   now = E.localNow();
+  applyTheme();
   const focused = document.activeElement?.dataset?.k;
   if (!state.ready) {
     app.innerHTML = setupView();
@@ -102,7 +123,7 @@ function render() {
     ${views[ui.tab]()}
     <nav aria-label="Main">
       ${[['day', 'Lectures'], ['subjects', 'Subjects'], ['calendar', 'Calendar'], ['settings', 'Settings']]
-        .map(([id, label]) => `<button data-act="tab" data-v="${id}" data-k="tab-${id}" ${ui.tab === id ? 'aria-current="page"' : ''}>${icon(id)}<span>${label}</span></button>`)
+        .map(([id, label]) => `<button data-act="tab" data-v="${id}" data-k="tab-${id}" ${ui.tab === id ? 'aria-current="page"' : ''}>${art() ? pic(art().nav[id]) : icon(id)}<span>${label}</span></button>`)
         .join('')}
     </nav>`;
   if (focused) app.querySelector(`[data-k="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
@@ -128,11 +149,12 @@ function dayView() {
   return `
   <header>
     <h1 class="sr">Lectures</h1>
+    <div class="top-row">${art() ? `<button class="hero" data-act="hero" data-k="hero" aria-label="Say hello">${pic(art().hero)}</button>` : ''}
     <dl class="figures">
       <div><dt>Overall so far</dt><dd>${pct(E.percent(soFar))}</dd></div>
       <div><dt>Overall ${by(cp.label)}</dt><dd>${pct(E.percent(projected))}</dd></div>
       <div><dt>${cp.label} ${left > 0 ? 'in' : 'is'}</dt><dd>${left > 1 ? `${left} days` : left === 1 ? '1 day' : left === 0 ? 'today' : 'over'}</dd></div>
-    </dl>
+    </dl></div>
     <div class="week">
       <button class="arrow" data-act="shift" data-v="-7" data-k="week-back" aria-label="Previous week" ${week[0] <= TERM.start ? 'disabled' : ''}>${icon('back')}</button>
       ${week.map(weekDay).join('')}
@@ -197,13 +219,14 @@ function lectureRow(l) {
   const detail = [kindWord(l) === 'Lecture' ? '' : kindWord(l), l.room ? `Room ${l.room}` : '', l.extra ? 'Extra' : ''].filter(Boolean).join(' · ');
   return `<li><button class="lecture ${l.status}" data-act="lecture" data-v="${l.id}" data-k="lec-${l.id}">
     <span class="time">${clock(l.start)}<small>${ampm(l.start)}</small></span>
+    ${art() ? pic(art().subjects[l.subject], 'subj') : ''}
     <span class="what">
       <span class="name"><b>${l.subject}</b> ${detail}</span>
       ${r ? `<span class="verdict ${r.level}">${l.status === 'missed' ? 'Missed' : 'If missed'}: ${verdictWord(r)}</span>
-             <span class="nums">${r.rows[0].cells.slice(0, 2).map((c) => `${pct(c.after)} ${by(c.label)}`).join(' · ')}</span>`
+             <span class="nums">${r.rows[0].cells.slice(0, 2).map((c) => `${pct(c.after)} ${by(c.label).replace('right ', '')}`).join(' · ')}</span>`
           : '<span class="nums">Not counted</span>'}
     </span>
-    <span class="stamp" aria-hidden="true">${letter}</span><span class="sr">${word}</span>
+    ${art() && l.status !== 'cancelled' ? `<span class="mark">${pic(l.status === 'missed' ? art().off : art().on)}${word}</span>` : `<span class="stamp" aria-hidden="true">${letter}</span><span class="sr">${word}</span>`}
   </button></li>`;
 }
 
@@ -240,7 +263,7 @@ function openImpact(ids, title) {
       <button class="btn" data-act="close">${missed || !r ? 'Close' : 'Keep present'}</button>
       ${single ? `<button class="btn quiet" data-act="cancel-class" data-v="${single.id}">${single.status === 'cancelled' ? 'This class was held' : "This class wasn't held"}</button>` : ''}
       ${single?.extra ? `<button class="btn quiet" data-act="delete-extra" data-v="${single.id}">Delete extra lecture</button>` : ''}
-    </div>`);
+    </div>`, r && art()?.stage[r.level]);
 }
 
 function advice(r, missed, many) {
@@ -326,8 +349,8 @@ function subjectsView() {
     const value = E.percent(t);
     const gone = lectures.filter((l) => l.status === 'missed' && (key === E.OVERALL || l.key === key));
     return `<li class="subject">
-      <div class="top"><h3>${key}</h3><span>So far <b>${pct(E.percent(soFar))}</b></span><span>${by(cp.label).replace(/^b/, 'B')} <b class="${band}">${pct(value)}</b></span></div>
-      <div class="bar ${band}" aria-hidden="true"><i style="width:${value ?? 0}%"></i><u style="left:${state.min}%"></u><u style="left:${state.target}%"></u></div>
+      <div class="top"><h3>${art() && key !== E.OVERALL ? pic(art().subjects[key.replace(' Lab', '')]) : ''}${key}</h3><span>So far <b>${pct(E.percent(soFar))}</b></span><span>${by(cp.label).replace(/^b/, 'B')} <b class="${band}">${pct(value)}</b></span></div>
+      ${art() ? trail(value ?? 0, band) : ''}<div class="bar ${band}" aria-hidden="true"><i style="width:${value ?? 0}%"></i><u style="left:${state.min}%"></u><u style="left:${state.target}%"></u></div>
       <p class="left">${skipText(key, cp, t, over)}</p>
       ${SUBJECT_NOTES[key] ? `<p class="hint">${SUBJECT_NOTES[key]}</p>` : ''}
       ${key !== E.OVERALL && gone.length ? `<details><summary>${plural(gone.length, 'missed lecture')}</summary><div class="chips">${gone
@@ -347,6 +370,11 @@ function subjectsView() {
     ${state.labWeight === 2 ? '<p class="hint">A 2-hour session counts as 2 lectures, so missing one uses 2 of your misses.</p>' : ''}
     <ul class="subjects">${[E.OVERALL, ...E.keysOf(lectures)].map(row).join('')}</ul>
   </main>`;
+}
+
+function trail(value, band) {
+  const dots = Array.from({ length: 20 }, (_, i) => `<i class="${(i / 19) * 100 <= value ? 'on' : ''}"></i>`).join('');
+  return `<div class="trail ${band}" aria-hidden="true"><div class="path">${dots}<u style="left:${state.min}%"></u><u style="left:${state.target}%"></u><span style="left:${value}%">${pic(art().walker)}</span></div>${pic(art().goal, 'goal')}</div>`;
 }
 
 function skipText(key, cp, t, over) {
@@ -406,6 +434,8 @@ const radio = (name, value, label, on) =>
 const batchField = () => `<fieldset><legend>Your batch</legend><div class="seg">${BATCHES.map((b) => radio('batch', b, b, state.batch === b)).join('')}</div>
   <p class="hint">This decides which labs you see.</p></fieldset>`;
 
+const themeField = () => `<fieldset><legend>Theme</legend><div class="seg">${[['castle', 'Castle'], ['cats', 'Cats'], ['plain', 'Plain']].map(([v, l]) => radio('theme', v, l, state.theme === v)).join('')}</div></fieldset>`;
+
 const labFields = () => `
   <fieldset><legend>Lab attendance</legend><div class="seg">
     ${radio('separateLabs', 'no', 'With the subject', !state.separateLabs)}${radio('separateLabs', 'yes', 'On its own', state.separateLabs)}</div>
@@ -415,10 +445,10 @@ const labFields = () => `
 
 function setupView() {
   return `<main class="setup">
-    <img src="icons/icon-192.png" alt="" width="64" height="64">
+    ${art() ? pic(art().walker, 'greet') : '<img src="icons/icon-192.png" alt="" width="64" height="64">'}
     <h1>Attendance</h1>
     <p>Your Sem VI timetable and college calendar are already in. Every lecture counts as present until you mark it missed.</p>
-    ${batchField()}${labFields()}
+    ${themeField()}${batchField()}${labFields()}
     <button class="btn primary" data-act="start">Start</button>
     <p class="hint">You can change these later in Settings. Your marks stay on this phone.</p>
   </main>`;
@@ -429,7 +459,7 @@ function settingsView() {
   <header><h1>Settings</h1></header>
   <main class="settings">
     ${saveWarning()}
-    ${batchField()}${labFields()}
+    ${themeField()}${batchField()}${labFields()}
     <fieldset><legend>Limits</legend><div class="pair">
       <label>Required %<input type="number" inputmode="numeric" min="1" max="99" value="${state.min}" data-set="min" data-k="set-min"></label>
       <label>Your target %<input type="number" inputmode="numeric" min="1" max="99" value="${state.target}" data-set="target" data-k="set-target"></label>
@@ -465,8 +495,8 @@ function installBlock() {
 
 /* ---------- sheet and toast ---------- */
 
-function openSheet(html) {
-  sheet.innerHTML = `<div class="sheet-body">${html}</div>`;
+function openSheet(html, cast) {
+  sheet.innerHTML = `${cast ? `<div class="stage" aria-hidden="true">${cast.map((n) => pic(n)).join('')}</div>` : ''}<div class="sheet-body">${html}</div>`;
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
 }
@@ -537,6 +567,7 @@ const actions = {
     const undo = change((s) => {
       for (const id of ids) v === 'missed' ? (s.missed[id] = true) : delete s.missed[id];
     });
+    for (const id of ids) play(app.querySelector(`[data-k="lec-${CSS.escape(id)}"] .mark img`), v === 'missed' ? 'puff' : 'pop');
     toast(`${what} marked ${v}`, undo);
   },
   'cancel-class': (v) => {
@@ -566,6 +597,17 @@ const actions = {
       else s.days[ui.date] = !plan.held;
     });
     toast(plan.held ? `No classes on ${shortDate(ui.date)}` : `Classes are held on ${shortDate(ui.date)}`, undo);
+  },
+  hero: (v, el) => {
+    play(el, 'hop');
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    for (let i = 0; i < 9; i++) {
+      const s = document.createElement('i');
+      s.className = 'spark';
+      s.style.setProperty('--a', `${i * 40}deg`);
+      el.append(s);
+      s.addEventListener('animationend', () => s.remove());
+    }
   },
   extra: openExtra,
   close: () => sheet.close(),
@@ -610,6 +652,7 @@ const actions = {
 };
 
 const settings = {
+  theme: (el) => change((s) => (s.theme = el.value)),
   batch: (el) => change((s) => (s.batch = el.value)),
   separateLabs: (el) => change((s) => (s.separateLabs = el.value === 'yes')),
   labWeight: (el) => change((s) => (s.labWeight = Number(el.value))),

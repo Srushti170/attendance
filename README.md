@@ -16,5 +16,9 @@ It is a plain web app with no build step. Marks are stored only on the phone tha
 ## Changing the app after it is online
 
 1. Edit the files and run `npm test`.
-2. Raise `VERSION` in `sw.js` (`attendance-1` to `attendance-2`). Phones keep the old copy otherwise.
+2. Raise `VERSION` in `sw.js` (for example `attendance-2` to `attendance-3`). Phones keep the old copy otherwise.
 3. Publish again. Phones pick it up the second time the app is opened. Marks are kept.
+
+## Themes
+
+Castle, Cats and Plain, chosen in Settings. The pictures are original and live in `themes/`; `js/themes.js` says which picture goes where. Any new picture must also be added to `FILES` in `sw.js` so it works offline.
