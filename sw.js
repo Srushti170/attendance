@@ -1,6 +1,6 @@
 // Keeps the whole app on the phone so it opens without internet.
 // Change VERSION whenever any file below changes, or phones keep the old copy.
-const VERSION = 'attendance-2';
+const VERSION = 'attendance-3';
 const FILES = [
   './', 'index.html', 'css/style.css', 'js/app.js', 'js/engine.js', 'js/data.js', 'js/themes.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',

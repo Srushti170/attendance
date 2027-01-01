@@ -145,21 +145,36 @@ export const finished = (lectures, now) => lectures.filter((l) => l.date < now.d
 
 export const nextCheckpoint = (date) => CHECKPOINTS.find((c) => date <= c.lastDay) || CHECKPOINTS.at(-1);
 
-/** How many more lectures can be missed before lastDay and still finish at or above pct. Negative: already short. */
+/**
+ * How many more whole lectures or labs can be missed before lastDay and still finish at or above pct.
+ * Negative: already short. A 2-hour lab is never split, so spare hours that don't cover one are not offered.
+ */
 export function skipsLeft(lectures, key, lastDay, pct, now) {
   const scope = upTo(lectures, lastDay);
   const t = tally(scope, key);
   const spare = Math.floor((t.held * (100 - pct)) / 100) - t.missed;
   if (spare < 0) return spare;
   const done = new Set(finished(scope, now).map((l) => l.id));
-  const ahead = tally(scope.filter((l) => !done.has(l.id) && l.status === 'present'), key).held;
-  return Math.min(spare, ahead);
+  const ahead = scope
+    .filter((l) => !done.has(l.id) && l.status === 'present' && (key === OVERALL || l.key === key))
+    .map((l) => l.weight)
+    .sort((a, b) => a - b);
+  let used = 0;
+  let count = 0;
+  for (const w of ahead) {
+    if (used + w > spare) break;
+    used += w;
+    count++;
+  }
+  return count;
 }
 
-/** Extra lectures to attend, beyond the timetable, to climb back to pct by lastDay. */
+/** Whole extra lectures (or labs, where a subject only has labs) to attend, beyond the timetable, to climb back to pct by lastDay. */
 export function shortBy(lectures, key, lastDay, pct) {
-  const t = tally(upTo(lectures, lastDay), key);
-  return Math.max(0, Math.ceil((pct * t.held - 100 * t.attended) / (100 - pct)));
+  const scope = upTo(lectures, lastDay).filter((l) => l.status !== 'cancelled' && (key === OVERALL || l.key === key));
+  const t = tally(scope, key);
+  const unit = Math.min(...scope.map((l) => l.weight), 2);
+  return Math.max(0, Math.ceil((pct * t.held - 100 * t.attended) / (100 - pct) / unit));
 }
 
 /* ---------- "what if I miss this?" ---------- */

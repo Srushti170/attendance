@@ -337,25 +337,39 @@ function addExtra(form) {
 
 /* ---------- subjects tab ---------- */
 
+const currentCheckpoint = () => CHECKPOINTS.find((c) => c.id === ui.checkpoint);
+
+function subjectStats(key) {
+  const cp = currentCheckpoint();
+  const t = E.tally(E.upTo(lectures, cp.lastDay), key);
+  return {
+    cp, t,
+    over: now.date > cp.lastDay,
+    band: E.band(t, state),
+    atMin: E.skipsLeft(lectures, key, cp.lastDay, state.min, now),
+    atTarget: Math.max(0, E.skipsLeft(lectures, key, cp.lastDay, state.target, now)),
+    noun: key.endsWith(' Lab') ? 'lab' : 'lecture',
+  };
+}
+
+function missBoxes(key) {
+  const { cp, t, over, atMin, atTarget, noun } = subjectStats(key);
+  if (!t.held) return '<span class="say">No lectures yet</span>';
+  if (over) return `<span class="say">${cp.label} is over</span>`;
+  if (atMin < 0) return `<span class="say low">Attend ${plural(E.shortBy(lectures, key, cp.lastDay, state.min), `extra ${noun}`)} to reach ${state.min}%</span>`;
+  const box = (n, goal) => `<span><b class="${n ? 'ok' : 'mid'}">${n}</b> <small>for ${goal}%</small></span>`;
+  return `<span class="two">${state.target === state.min ? '' : box(atTarget, state.target)}${box(atMin, state.min)}</span>`;
+}
+
 function subjectsView() {
-  const cp = CHECKPOINTS.find((c) => c.id === ui.checkpoint);
-  const over = now.date > cp.lastDay;
-  const done = E.finished(lectures, now);
-  const scope = E.upTo(lectures, cp.lastDay);
-  const row = (key) => {
-    const soFar = E.tally(done, key);
-    const t = E.tally(scope, key);
-    const band = E.band(t, state);
-    const value = E.percent(t);
-    const gone = lectures.filter((l) => l.status === 'missed' && (key === E.OVERALL || l.key === key));
-    return `<li class="subject">
-      <div class="top"><h3>${art() && key !== E.OVERALL ? pic(art().subjects[key.replace(' Lab', '')]) : ''}${key}</h3><span>So far <b>${pct(E.percent(soFar))}</b></span><span>${by(cp.label).replace(/^b/, 'B')} <b class="${band}">${pct(value)}</b></span></div>
-      ${art() ? trail(value ?? 0, band) : ''}<div class="bar ${band}" aria-hidden="true"><i style="width:${value ?? 0}%"></i><u style="left:${state.min}%"></u><u style="left:${state.target}%"></u></div>
-      <p class="left">${skipText(key, cp, t, over)}</p>
-      ${SUBJECT_NOTES[key] ? `<p class="hint">${SUBJECT_NOTES[key]}</p>` : ''}
-      ${key !== E.OVERALL && gone.length ? `<details><summary>${plural(gone.length, 'missed lecture')}</summary><div class="chips">${gone
-        .map((l) => `<button data-act="date" data-v="${l.date}">${shortDate(l.date)}, ${clock(l.start)} ${ampm(l.start)}</button>`).join('')}</div></details>` : ''}
-    </li>`;
+  const cp = currentCheckpoint();
+  const tile = (key) => {
+    const { t, band } = subjectStats(key);
+    const all = key === E.OVERALL;
+    const image = art() ? pic(all ? art().hero : art().subjects[key.replace(' Lab', '')]) : '';
+    return `<li class="${all ? 'all' : ''}"><button class="tile ${t.held ? band : ''}" data-act="subject" data-v="${key}" data-k="sub-${key}">
+      <span class="name">${image}<span><b>${key}</b> <span class="${band}">${pct(E.percent(t))}</span></span></span>
+      ${missBoxes(key)}</button></li>`;
   };
   return `
   <header>
@@ -363,30 +377,29 @@ function subjectsView() {
     <div class="seg onhead" role="group" aria-label="Count attendance up to">
       ${CHECKPOINTS.map((c) => `<button data-act="checkpoint" data-v="${c.id}" data-k="cp-${c.id}" aria-pressed="${c.id === cp.id}">${c.label}</button>`).join('')}
     </div>
-    <p>Counted from ${shortDate(TERM.start)} to ${shortDate(cp.lastDay)}. ${over ? '' : "Assumes you attend everything you haven't marked as missed."}</p>
   </header>
   <main>
     ${saveWarning()}
-    ${state.labWeight === 2 ? '<p class="hint">A 2-hour session counts as 2 lectures, so missing one uses 2 of your misses.</p>' : ''}
-    <ul class="subjects">${[E.OVERALL, ...E.keysOf(lectures)].map(row).join('')}</ul>
+    <ul class="tiles">${tile(E.OVERALL)}<li class="key">${now.date > cp.lastDay ? 'Tap a subject for details' : 'How many more you can miss'}</li>${E.keysOf(lectures).map(tile).join('')}</ul>
   </main>`;
 }
 
-function trail(value, band) {
-  const dots = Array.from({ length: 20 }, (_, i) => `<i class="${(i / 19) * 100 <= value ? 'on' : ''}"></i>`).join('');
-  return `<div class="trail ${band}" aria-hidden="true"><div class="path">${dots}<u style="left:${state.min}%"></u><u style="left:${state.target}%"></u><span style="left:${value}%">${pic(art().walker)}</span></div>${pic(art().goal, 'goal')}</div>`;
-}
-
-function skipText(key, cp, t, over) {
-  if (t.held === 0) return 'No lectures yet.';
-  const count = `${t.attended} of ${t.held}`;
-  if (over) return `Finished with ${count} attended.`;
-  const atMin = E.skipsLeft(lectures, key, cp.lastDay, state.min, now);
-  const atTarget = E.skipsLeft(lectures, key, cp.lastDay, state.target, now);
-  if (atMin < 0) return `<b class="low">Attend ${plural(E.shortBy(lectures, key, cp.lastDay, state.min), 'extra lecture')} to get back to ${state.min}%.</b>`;
-  if (atMin === 0) return `<b class="${atTarget < 0 ? 'mid' : 'ok'}">No misses left before ${cp.label}.</b>`;
-  if (atTarget <= 0) return `<b class="mid">Can miss ${atMin} more and stay at ${state.min}%, but none at ${state.target}%.</b>`;
-  return `Can miss <b class="ok">${atTarget} more</b> and stay at ${state.target}% (${atMin} for ${state.min}%).`;
+function openSubject(key) {
+  const { cp, t, over, noun } = subjectStats(key);
+  const all = key === E.OVERALL;
+  const soFar = E.tally(E.finished(lectures, now), key);
+  const gone = lectures.filter((l) => l.status === 'missed' && (all || l.key === key));
+  const mixed = state.labWeight === 2 && lectures.some((l) => (all || l.key === key) && l.weight === 2);
+  const line = (label, x) => `<div><dt>${label}</dt><dd><b>${pct(E.percent(x))}</b> ${x.held ? `${x.attended} of ${x.held}${mixed ? ' hours' : ''}` : ''}</dd></div>`;
+  openSheet(`
+    <h2 id="sheet-title">${key}</h2>
+    ${SUBJECT_NOTES[key] ? `<p class="hint">${SUBJECT_NOTES[key]}</p>` : ''}
+    <dl class="facts">${line('So far', soFar)}${line(by(cp.label).replace(/^b/, 'B'), t)}</dl>
+    ${over ? '' : `<p class="hint">${by(cp.label).replace(/^b/, 'B')} assumes you attend everything you haven't marked as missed.</p>`}
+    ${mixed && noun === 'lecture' ? '<p class="hint">A 2-hour session counts as 2 lectures, so missing one uses up 2.</p>' : ''}
+    ${all ? '' : gone.length ? `<h3>${plural(gone.length, `missed ${noun}`)}</h3><div class="chips">${gone
+      .map((l) => `<button data-act="date" data-v="${l.date}">${shortDate(l.date)}, ${clock(l.start)} ${ampm(l.start)}</button>`).join('')}</div>` : '<p>Nothing missed.</p>'}
+    <div class="sheet-actions"><button class="btn" data-act="close">Close</button></div>`);
 }
 
 /* ---------- calendar tab ---------- */
@@ -531,7 +544,9 @@ const actions = {
     render();
     scrollTo(0, 0);
   },
+  subject: openSubject,
   date: (v) => {
+    if (sheet.open) sheet.close();
     const moved = ui.tab !== 'day';
     ui.tab = 'day';
     ui.date = v;

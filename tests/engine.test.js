@@ -170,3 +170,34 @@ test('a damaged or hostile backup cannot get through', () => {
   assert.deepEqual(s, { ...E.defaultState(), ready: true, target: 75, missed: { '2027-01-08|14:00': true } });
   assert.deepEqual(E.cleanState(null), E.defaultState());
 });
+
+test('a 2-hour lab is missed whole: one missed MLOPS Lab leaves none before TT1', () => {
+  const s = state({ batch: 'I3-1', separateLabs: true, labWeight: 2, missed: { '2027-01-01|10:00': true } });
+  const all = E.buildLectures(s);
+  const left = (day, pct) => E.skipsLeft(all, 'MLOPS Lab', day, pct, early);
+  assert.deepEqual(E.tally(E.upTo(all, TT1), 'MLOPS Lab'), { held: 12, attended: 10, missed: 2 });
+  assert.deepEqual([left(TT1, 80), left(TT1, 75), left(TT2, 80), left(TT2, 75)], [0, 0, 1, 1]);
+});
+
+test('whole labs: really missing that many passes, and one more fails', () => {
+  for (const batch of BATCHES)
+    for (const key of ['SE Lab', 'CC Lab', 'ML Lab', 'IS Lab', 'CNS Lab', 'MLOPS Lab', 'IPD'])
+      for (const day of [TT1, TT2])
+        for (const pct of [75, 80]) {
+          const s = state({ batch, separateLabs: true, labWeight: 2 });
+          const ids = E.upTo(E.buildLectures(s), day).filter((l) => l.key === key).map((l) => l.id);
+          const n = E.skipsLeft(E.buildLectures(s), key, day, pct, early);
+          const after = (k) => E.tally(E.upTo(E.buildLectures({ ...s, missed: Object.fromEntries(ids.slice(0, k).map((i) => [i, true])) }), day), key);
+          assert.ok(E.meets(after(n), pct), `${batch} ${key} ${n}`);
+          assert.ok(!E.meets(after(n + 1), pct), `${batch} ${key} ${n + 1}`);
+        }
+});
+
+test('extra labs needed are counted as whole labs', () => {
+  const s = state({ batch: 'I3-1', separateLabs: true, labWeight: 2, missed: { '2027-01-01|10:00': true, '2027-01-08|10:00': true } });
+  const need = E.shortBy(E.buildLectures(s), 'MLOPS Lab', TT1, 75);
+  const extras = (n) => Array.from({ length: n }, (_, i) => ({ id: `x${i}`, date: '2027-01-09', start: `1${i}:00`, end: `1${i + 2}:00`, subject: 'MLOPS', kind: 'lab' }));
+  const ok = (n) => E.meets(E.tally(E.upTo(E.buildLectures({ ...s, extras: extras(n) }), TT1), 'MLOPS Lab'), 75);
+  assert.equal(need, 2);
+  assert.ok(ok(need) && !ok(need - 1));
+});
